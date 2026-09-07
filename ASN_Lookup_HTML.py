@@ -17,7 +17,7 @@ def get_server_banner(ip):
     log = loguru.logger
     headers = {'User-Agent': user_agent.generate_user_agent()}
     try:
-        response = requests.get(f'http://{ip}', headers=headers ,timeout=5)
+        response = requests.get(f'http://{ip}', headers=headers, timeout=5)
         return response.headers.get('Server', 'Unknown')
     except requests.RequestException:
         try:
@@ -43,27 +43,53 @@ def main():
             with open(filename, 'r') as f:
                 domains = f.read().split()
                 log.success(f'Uploaded: {len(domains)} (sub)domains')
+                
                 for domain in domains:
-                    ip = socket.gethostbyname(domain)
-                    c = cymruwhois.Client()
-                    r = c.lookup(ip)
-                    log.info(f'\n[+] Domain: {domain} | ASN Name: {r.owner} | IP: {r.ip} | Network Range: {r.prefix} | Server banner: {get_server_banner(ip)}')  #print(f'\n[+] Domain: {domain} | ASN Name: {r.owner} | IP: {r.ip} | Network Range: {r.prefix} | Server banner: {get_server_banner(ip)}')
+                    domain = domain.strip()
+                    if not domain:
+                        continue
+                        
+                    # Защита от DNS-ошибок (несуществующие домены)
+                    try:
+                        ip = socket.gethostbyname(domain)
+                    except (socket.gaierror, socket.timeout):
+                        log.error(f'[-] Domain: {domain} | Error: Cannot resolve IP')
+                        continue
+                    except Exception:
+                        continue
+
+                    # Защита от сбоев WHOIS
+                    try:
+                        c = cymruwhois.Client()
+                        r = c.lookup(ip)
+                    except Exception:
+                        continue
+
+                    # Вывод в лог в оригинальном формате
+                    banner = get_server_banner(ip)
+                    log.info(f'\n[+] Domain: {domain} | ASN Name: {r.owner} | IP: {r.ip} | Network Range: {r.prefix} | Server banner: {banner}')
+                    
                     asn_s[r.asn] = (r.owner, r.prefix)
                     if r.owner not in results:
                         results[r.owner] = 0
                     results[r.owner] += 1
                     
-                    country_code = r.owner.split()[-1]
-                    full_country_name = get_country_name(country_code)
+                    # Защита от ошибок парсинга кода страны
+                    try:
+                        country_code = r.owner.split()[-1]
+                        full_country_name = get_country_name(country_code)
+                    except Exception:
+                        full_country_name = "Unknown"
+                        
                     if full_country_name not in country_count:
                         country_count[full_country_name] = 0
                     country_count[full_country_name] += 1
                     
-                    banner = get_server_banner(ip)
                     if banner not in banner_count:
                         banner_count[banner] = 0
                     banner_count[banner] += 1
             
+            # --- Оригинальный блок генерации HTML-файла ---
             banner_count_html = ''
             for banner, count in banner_count.items():
                 banner_count_html += f'<tr><td>{banner}</td><td>{count}</td></tr>'
@@ -89,7 +115,7 @@ def main():
             log.error('File not found..')
     except Exception as e:
         log.error(f'{e}')
-
+    except KeyboardInterrupt:
+           pass
 if __name__ == "__main__":
     main()
-
